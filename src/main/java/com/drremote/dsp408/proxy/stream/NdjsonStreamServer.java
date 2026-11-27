@@ -105,6 +105,12 @@ public final class NdjsonStreamServer implements TrafficSink {
         event.put("listenPort", session.getListenPort());
         event.put("targetHost", session.getTargetHost());
         event.put("targetPort", session.getTargetPort());
+        if (session.getTargetTransport() != null) {
+            event.put("targetTransport", session.getTargetTransport());
+        }
+        if (session.getUsbDevice() != null) {
+            event.put("usbDevice", session.getUsbDevice());
+        }
         event.put("clientAddress", session.getClientAddress());
         return event;
     }

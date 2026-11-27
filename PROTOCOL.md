@@ -17,7 +17,7 @@ implementation uses these events:
 
 | `type` | Fields in addition to `type` |
 | --- | --- |
-| `session_started` | `sessionId`, `startedAt`, `listenHost`, `listenPort`, `targetHost`, `targetPort`, `clientAddress` |
+| `session_started` | `sessionId`, `startedAt`, `listenHost`, `listenPort`, `targetHost`, `targetPort`, `clientAddress`, optional `targetTransport` and `usbDevice` |
 | `frame` | `sessionId`, `frame` |
 | `note` | `sessionId`, `note` |
 | `session_ended` | `sessionId`, `endedAt`, `bytesPcToDsp`, `bytesDspToPc`, `frameCount`, `droppedEvents` |
@@ -28,8 +28,10 @@ contains `index`, `direction` (`PC_TO_DSP` or `DSP_TO_PC`), `timestampUtc`,
 `frameHex`, `validFrame`, `payloadHex`, `payloadPrettyHex`, `payloadAscii`,
 `payloadLength` and `note`. Hex bytes are transported as strings.
 
-Recordings also retain invalid frames and their status. Raider revalidates
-wire bytes for its successful captures and snapshots. A connected stream
+TCP recordings also retain invalid frames and their status. USB recordings
+contain the unpadded DSP frames sent and the checksum-valid replies returned
+by the HID transport. Raider revalidates wire bytes for its successful
+captures and snapshots. A connected stream
 client receives traffic while connected; it does not retrieve older frames.
 `droppedEvents` reveals events discarded when client queues are overloaded.
 
@@ -66,6 +68,12 @@ Example status response; boolean values depend on the running state:
 when not ready. The original GUI is not required. `sessionActive` alone does
 not confirm injection readiness; Raider additionally checks `injectReady`.
 
+With a USB target, both injection commands validate the frame and request
+before opening the HID device. The shared HID transport allows the session
+and read opcodes `0x10`, `0x12`, `0x13`, `0x14`, `0x22`, `0x27`, `0x29`,
+`0x2C`, `0x40` and `0x56` with their expected payload lengths. Control returns
+`ok: false` and an `error` for a rejected request.
+
 The control response confirms the proxy operation. An `ok: true` after sending
 proves neither a DSP ACK nor the actual target value. DSP responses appear in
 the event stream; Raider correlates them with the observed outgoing frame and,
@@ -83,6 +91,9 @@ machine-readable confirmation of a parameter value.
 
 Log files in the selected `--log-dir` contain session metadata, byte counters,
 notes and frames. Filenames follow `proxy_session_<sessionId>.json`.
+For USB, both saved metadata and `session_started` include
+`targetTransport: "usb"`, `targetHost: null` and `targetPort: 0`. They include
+`usbDevice` when a Linux device path or Windows HID selector was specified.
 The [proxy README](README.md#data-and-analysis) documents the analysis command
 and storage location.
 

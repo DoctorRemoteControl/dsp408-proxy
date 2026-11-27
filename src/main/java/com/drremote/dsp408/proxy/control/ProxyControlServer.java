@@ -3,6 +3,7 @@ package com.drremote.dsp408.proxy.control;
 import com.drremote.dsp408.proxy.core.DspFrameCodec;
 import com.drremote.dsp408.proxy.core.DspHex;
 import com.drremote.dsp408.proxy.server.DspProxyServer;
+import com.drremote.dsp408.proxy.server.ProxyConfig.TargetTransport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.BufferedReader;
@@ -141,57 +142,43 @@ public final class ProxyControlServer implements Closeable {
                 if (cmd.getFrameHex() == null || cmd.getFrameHex().isBlank()) {
                     return error("frameHex fehlt");
                 }
-                if (!proxyServer.isInjectReady()) {
-                    proxyServer.ensureStandaloneSession();
-                }
-                if (!proxyServer.isInjectReady()) {
-                    out.put("ok", false);
-                    out.put("sessionActive", proxyServer.isSessionActive());
-                    out.put("injectReady", proxyServer.isInjectReady());
-                    out.put("message", "Keine DSP-Session verfuegbar");
-                    return out;
-                }
                 byte[] frame = DspHex.hexToBytes(cmd.getFrameHex());
                 if (!DspFrameCodec.isValidFrame(frame)) {
                     return error("ungueltiger DSP-Frame");
                 }
-                boolean ok = proxyServer.injectPcToDsp(frame);
-
-                out.put("ok", ok);
-                out.put("sessionActive", proxyServer.isSessionActive());
-                out.put("injectReady", proxyServer.isInjectReady());
-                out.put("message", ok ? "Frame injiziert" : "Injektion fehlgeschlagen");
-                return out;
+                return sendFrame(frame, "Frame injiziert");
             }
 
             if ("send_payload".equals(type)) {
                 if (cmd.getPayloadHex() == null || cmd.getPayloadHex().isBlank()) {
                     return error("payloadHex fehlt");
                 }
-                if (!proxyServer.isInjectReady()) {
-                    proxyServer.ensureStandaloneSession();
-                }
-                if (!proxyServer.isInjectReady()) {
-                    out.put("ok", false);
-                    out.put("sessionActive", proxyServer.isSessionActive());
-                    out.put("injectReady", proxyServer.isInjectReady());
-                    out.put("message", "Keine DSP-Session verfuegbar");
-                    return out;
-                }
                 byte[] frame = DspFrameCodec.buildFrameFromPayloadHex(cmd.getPayloadHex());
-                boolean ok = proxyServer.injectPcToDsp(frame);
-
-                out.put("ok", ok);
-                out.put("sessionActive", proxyServer.isSessionActive());
-                out.put("injectReady", proxyServer.isInjectReady());
-                out.put("message", ok ? "Payload als Frame injiziert" : "Injektion fehlgeschlagen");
-                return out;
+                return sendFrame(frame, "Payload als Frame injiziert");
             }
 
             return error("unbekannter type: " + cmd.getType());
         } catch (Exception e) {
             return error(e.getMessage());
         }
+    }
+
+    private Map<String, Object> sendFrame(byte[] frame, String message) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        try {
+            proxyServer.sendFrame(frame);
+            out.put("ok", true);
+        } catch (IOException error) {
+            out.put("ok", false);
+            if (proxyServer.getConfig().targetTransport() == TargetTransport.USB) {
+                out.put("error", error.getMessage());
+            }
+            message = proxyServer.isInjectReady() ? "Injektion fehlgeschlagen" : "Keine DSP-Session verfuegbar";
+        }
+        out.put("sessionActive", proxyServer.isSessionActive());
+        out.put("injectReady", proxyServer.isInjectReady());
+        out.put("message", message);
+        return out;
     }
 
     private static Map<String, Object> error(String message) {

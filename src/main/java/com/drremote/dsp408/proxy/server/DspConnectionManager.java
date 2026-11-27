@@ -3,12 +3,15 @@ package com.drremote.dsp408.proxy.server;
 import com.drremote.dsp408.proxy.model.ProxySessionLog;
 import com.drremote.dsp408.proxy.model.TrafficDirection;
 import com.drremote.dsp408.proxy.stream.TrafficSink;
+import de.drremote.dsp408.protocol.DspFrameDecoder;
+import de.drremote.dsp408.usb.hid.DspUsbTransport;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -19,39 +22,34 @@ import java.util.concurrent.locks.ReentrantLock;
 public final class DspConnectionManager implements AutoCloseable {
     private final ProxyConfig config;
     private final TrafficSink sink;
+    private final DspUsbTransport.Opener usbOpener;
+    private final boolean usbTarget;
     private final Object connectLock = new Object();
-    private final Object dspWriteLock = new Object();
-    private final AtomicBoolean connected = new AtomicBoolean(false);
-    private final AtomicBoolean closing = new AtomicBoolean(false);
-    private final CopyOnWriteArrayList<ClientConnection> clients = new CopyOnWriteArrayList<>();
     private final ReentrantLock controlTxLock = new ReentrantLock();
     private final Condition controlReleased = controlTxLock.newCondition();
     private final AtomicBoolean controlTxActive = new AtomicBoolean(false);
     private volatile long controlLeaseUntilMs = 0L;
 
-    private Socket dspSocket;
-    private InputStream dspIn;
-    private OutputStream dspOut;
-// [PROBLEM2CODE] WARNING: The value of the field DspConnectionManager.dspReaderThread is not used
-    private Thread dspReaderThread;
-
-    private ProxySessionLog sessionLog;
-    private DspTrafficLogger trafficLogger;
-    private Path sessionFile;
-    private AtomicBoolean writerRunning;
-    private Thread writerThread;
+    private volatile Session current;
+    private boolean closed;
 
     public DspConnectionManager(ProxyConfig config, TrafficSink sink) {
+        this(config, sink, DspUsbTransport::open);
+    }
+
+    DspConnectionManager(ProxyConfig config, TrafficSink sink, DspUsbTransport.Opener usbOpener) {
         this.config = config;
         this.sink = sink;
+        this.usbOpener = usbOpener;
+        this.usbTarget = config.targetTransport() == ProxyConfig.TargetTransport.USB;
     }
 
     public boolean isConnected() {
-        return connected.get();
+        return current != null;
     }
 
     public boolean isReady() {
-        return connected.get() && dspOut != null;
+        return isConnected();
     }
 
     public boolean isControlTransactionActive() {
@@ -59,25 +57,20 @@ public final class DspConnectionManager implements AutoCloseable {
     }
 
     public boolean ensureConnected() {
-        if (isReady()) {
+        try {
+            connect();
             return true;
+        } catch (IOException | IllegalArgumentException error) {
+            System.out.println("[PROXY] DSP-Verbindung fehlgeschlagen: " + error.getMessage());
+            return false;
         }
+    }
+
+    private Session connect() throws IOException {
         synchronized (connectLock) {
-            if (isReady() || closing.get()) {
-                return isReady();
-            }
-            try {
-                startConnection();
-                return true;
-            } catch (IOException e) {
-                System.out.println("[PROXY] DSP-Verbindung fehlgeschlagen: " + e.getMessage());
-                closeQuietly(dspSocket);
-                dspSocket = null;
-                dspIn = null;
-                dspOut = null;
-                endSession("DSP-Verbindung fehlgeschlagen: " + e.getMessage());
-                return false;
-            }
+            if (closed) throw new IOException("Proxy wurde beendet.");
+            if (current != null) return current;
+            return startConnection();
         }
     }
 
@@ -85,38 +78,42 @@ public final class DspConnectionManager implements AutoCloseable {
         if (clientSocket == null) {
             return;
         }
-        if (!ensureConnected()) {
-            closeQuietly(clientSocket);
-            return;
-        }
         try {
-            ClientConnection client = new ClientConnection(clientSocket);
-            clients.add(client);
-            if (trafficLogger != null) {
-                trafficLogger.addNote("Client verbunden: " + client.address());
+            synchronized (connectLock) {
+                var session = connect();
+                var client = new ClientConnection(clientSocket, session);
+                session.clients.add(client);
+                session.logger.addNote("Client verbunden: " + client.address);
+                client.start();
             }
-            client.start();
-        } catch (IllegalStateException e) {
-            if (trafficLogger != null) {
-                trafficLogger.addNote("Client-Initialisierung fehlgeschlagen: " + e.getMessage());
-            }
+        } catch (IOException | IllegalArgumentException error) {
+            System.out.println("[PROXY] Client-Initialisierung fehlgeschlagen: " + error.getMessage());
             closeQuietly(clientSocket);
         }
     }
 
     public void injectPcToDsp(byte[] chunk) throws IOException {
-        if (chunk == null || chunk.length == 0) {
-            return;
-        }
-        if (!isReady()) {
-            throw new IOException("DSP-Stream nicht bereit.");
-        }
-        synchronized (dspWriteLock) {
-            dspOut.write(chunk);
-            dspOut.flush();
-        }
-        if (trafficLogger != null) {
-            trafficLogger.acceptChunk(TrafficDirection.PC_TO_DSP, chunk);
+        if (chunk == null || chunk.length == 0) return;
+        writeToTarget(current, usbTarget ? DspTarget.usbPayload(chunk) : chunk);
+    }
+
+    void connectAndInject(byte[] frame) throws IOException {
+        byte[] request = usbTarget ? DspTarget.usbPayload(frame) : frame;
+        var session = connect();
+        if (request != null && request.length > 0) writeToTarget(session, request);
+    }
+
+    private void writeToTarget(Session session, byte[] request) throws IOException {
+        if (session == null) throw new IOException("DSP-Stream nicht bereit.");
+        try {
+            synchronized (session.writeLock) {
+                if (current != session) throw new IOException("DSP-Session wurde beendet.");
+                byte[] sent = session.target.write(request);
+                session.logger.acceptChunk(TrafficDirection.PC_TO_DSP, sent);
+            }
+        } catch (IOException error) {
+            endSession(session, "PC_TO_DSP Fehler: " + error.getMessage());
+            throw error;
         }
     }
 
@@ -152,9 +149,9 @@ public final class DspConnectionManager implements AutoCloseable {
     }
 
     public void resetSession() {
-        closing.set(true);
-        endSession("Session reset requested");
-        closing.set(false);
+        synchronized (connectLock) {
+            endSession(current, "Session reset requested");
+        }
     }
 
     private void waitForControlRelease() throws InterruptedException {
@@ -179,77 +176,47 @@ public final class DspConnectionManager implements AutoCloseable {
         }
     }
 
-    private void startConnection() throws IOException {
-        dspSocket = new Socket();
-        dspSocket.connect(new InetSocketAddress(config.targetHost(), config.targetPort()), 3000);
-        dspIn = dspSocket.getInputStream();
-        dspOut = dspSocket.getOutputStream();
-
-        sessionLog = new ProxySessionLog();
-        sessionLog.setSessionId(TimeUtil.fileTimestamp());
-        sessionLog.setStartedAt(TimeUtil.nowUtc());
-        sessionLog.setListenHost(config.listenHost());
-        sessionLog.setListenPort(config.listenPort());
-        sessionLog.setTargetHost(config.targetHost());
-        sessionLog.setTargetPort(config.targetPort());
-        sessionLog.setClientAddress("MULTI");
-
-        sessionFile = config.logDir().resolve("proxy_session_" + sessionLog.getSessionId() + ".json");
-
-        trafficLogger = new DspTrafficLogger(sessionLog, sink);
+    private Session startConnection() throws IOException {
+        var session = new Session(DspTarget.open(config, usbOpener));
         try {
-            sink.onSessionStarted(sessionLog);
+            sink.onSessionStarted(session.log);
         } catch (IOException e) {
             System.out.println("[PROXY] Session-Start konnte nicht an Sink gesendet werden: " + e.getMessage());
         }
 
-        writerRunning = new AtomicBoolean(true);
-        writerThread = Thread.ofVirtual().name("dsp-proxy-writer").start(this::liveWriterLoop);
-
-        connected.set(true);
-        dspReaderThread = Thread.ofVirtual().name("dsp-proxy-dsp-reader").start(this::dspReaderLoop);
+        current = session;
+        session.writer = Thread.ofVirtual().name("dsp-proxy-writer").start(() -> liveWriterLoop(session));
+        Thread.Builder reader = usbTarget ? Thread.ofPlatform().daemon() : Thread.ofVirtual();
+        reader.name("dsp-proxy-dsp-reader").start(() -> dspReaderLoop(session));
+        return session;
     }
 
-    private void dspReaderLoop() {
+    private void dspReaderLoop(Session session) {
         byte[] buffer = new byte[2048];
+        String note = "DSP-Verbindung beendet";
         try {
-            while (!closing.get()) {
-                int read = dspIn.read(buffer);
-                if (read < 0) {
-                    return;
-                }
-                if (read == 0) {
-                    continue;
-                }
+            while (current == session) {
+                byte[] chunk = session.target.read(buffer);
+                if (chunk == null) return;
+                if (chunk.length == 0) continue;
 
-                byte[] chunk = Arrays.copyOf(buffer, read);
-                broadcastToClients(chunk);
-                if (trafficLogger != null) {
-                    trafficLogger.acceptChunk(TrafficDirection.DSP_TO_PC, chunk);
+                synchronized (session.writeLock) {
+                    if (current != session) return;
+                    session.logger.acceptChunk(TrafficDirection.DSP_TO_PC, chunk);
+                }
+                for (ClientConnection client : session.clients) {
+                    client.send(chunk);
                 }
             }
         } catch (IOException e) {
-            if (!closing.get() && trafficLogger != null) {
-                trafficLogger.addNote("DSP_TO_PC Fehler: " + e.getMessage());
-            }
+            note = "DSP_TO_PC Fehler: " + e.getMessage();
         } finally {
-            endSession("DSP-Verbindung beendet");
+            endSession(session, note);
         }
     }
 
-    private void broadcastToClients(byte[] chunk) {
-        for (ClientConnection client : clients) {
-            if (!client.send(chunk)) {
-                clients.remove(client);
-                if (trafficLogger != null) {
-                    trafficLogger.addNote("Client getrennt: " + client.address());
-                }
-            }
-        }
-    }
-
-    private void liveWriterLoop() {
-        while (writerRunning.get()) {
+    private void liveWriterLoop(Session session) {
+        while (current == session) {
             try {
                 Thread.sleep(2000L);
             } catch (InterruptedException e) {
@@ -257,8 +224,9 @@ public final class DspConnectionManager implements AutoCloseable {
                 return;
             }
             try {
-                synchronized (sessionLog) {
-                    DspProxySessionWriter.write(sessionFile, sessionLog);
+                synchronized (session.log) {
+                    if (current != session) return;
+                    DspProxySessionWriter.write(session.file, session.log);
                 }
             } catch (IOException e) {
                 System.out.println("[PROXY] Live-Write fehlgeschlagen: " + e.getMessage());
@@ -266,53 +234,31 @@ public final class DspConnectionManager implements AutoCloseable {
         }
     }
 
-    private void endSession(String note) {
+    private void endSession(Session session, String note) {
         synchronized (connectLock) {
-            if (!connected.get()) {
-                return;
+            if (session == null || current != session) return;
+            current = null;
+            endControlTransaction();
+            for (ClientConnection client : session.clients) {
+                client.close();
             }
-            connected.set(false);
-        }
+            closeQuietly(session.target);
+            session.writer.interrupt();
 
-        endControlTransaction();
-
-        if (trafficLogger != null && note != null) {
-            trafficLogger.addNote(note);
-        }
-
-        for (ClientConnection client : clients) {
-            client.close();
-        }
-        clients.clear();
-
-        closeQuietly(dspSocket);
-        dspSocket = null;
-        dspIn = null;
-        dspOut = null;
-
-        if (writerRunning != null) {
-            writerRunning.set(false);
-        }
-        if (writerThread != null) {
-            try {
-                writerThread.join(1000L);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+            synchronized (session.writeLock) {
+                session.logger.addNote(note);
             }
-        }
-
-        if (sessionLog != null) {
-            sessionLog.setEndedAt(TimeUtil.nowUtc());
             try {
-                synchronized (sessionLog) {
-                    DspProxySessionWriter.write(sessionFile, sessionLog);
+                synchronized (session.log) {
+                    session.log.setEndedAt(TimeUtil.nowUtc());
+                    DspProxySessionWriter.write(session.file, session.log);
                 }
             } catch (IOException e) {
                 System.out.println("[PROXY] Konnte Sitzung nicht speichern: " + e.getMessage());
             }
 
             try {
-                sink.onSessionEnded(sessionLog);
+                sink.onSessionEnded(session.log);
             } catch (IOException ignored) {
             }
         }
@@ -320,14 +266,48 @@ public final class DspConnectionManager implements AutoCloseable {
 
     @Override
     public void close() {
-        closing.set(true);
-
-        for (ClientConnection client : clients) {
-            client.close();
+        synchronized (connectLock) {
+            closed = true;
+            endSession(current, "Proxy beendet");
         }
-        clients.clear();
+    }
 
-        endSession("Proxy beendet");
+    private final class Session {
+        final DspTarget target;
+        final Object writeLock = new Object();
+        final CopyOnWriteArrayList<ClientConnection> clients = new CopyOnWriteArrayList<>();
+        final ProxySessionLog log = new ProxySessionLog();
+        final Path file;
+        final DspTrafficLogger logger;
+        Thread writer;
+
+        Session(DspTarget target) {
+            this.target = target;
+            String timestamp = TimeUtil.fileTimestamp();
+            String id = timestamp;
+            Path recording = recordingPath(id);
+            for (int suffix = 2; Files.exists(recording); suffix++) {
+                id = timestamp + "_" + suffix;
+                recording = recordingPath(id);
+            }
+            log.setSessionId(id);
+            log.setStartedAt(TimeUtil.nowUtc());
+            log.setListenHost(config.listenHost());
+            log.setListenPort(config.listenPort());
+            log.setTargetHost(config.targetHost());
+            log.setTargetPort(config.targetPort());
+            if (usbTarget) {
+                log.setTargetTransport("usb");
+                log.setUsbDevice(config.usbDevice());
+            }
+            log.setClientAddress("MULTI");
+            file = recording;
+            logger = new DspTrafficLogger(log, sink);
+        }
+
+        private Path recordingPath(String id) {
+            return config.logDir().resolve("proxy_session_" + id + ".json");
+        }
     }
 
     private final class ClientConnection {
@@ -335,22 +315,17 @@ public final class DspConnectionManager implements AutoCloseable {
         private final String address;
         private final InputStream in;
         private final OutputStream out;
-        private final Object outLock = new Object();
+        private final Session session;
+        private final DspFrameDecoder decoder;
         private final AtomicBoolean active = new AtomicBoolean(true);
 
-        ClientConnection(Socket socket) {
+        ClientConnection(Socket socket, Session session) throws IOException {
             this.socket = socket;
+            this.session = session;
             this.address = String.valueOf(socket.getRemoteSocketAddress());
-            try {
-                this.in = socket.getInputStream();
-                this.out = socket.getOutputStream();
-            } catch (IOException e) {
-                throw new IllegalStateException("Client-Streams nicht verfuegbar: " + e.getMessage(), e);
-            }
-        }
-
-        String address() {
-            return address;
+            this.in = socket.getInputStream();
+            this.out = socket.getOutputStream();
+            this.decoder = usbTarget ? new DspFrameDecoder() : null;
         }
 
         void start() {
@@ -360,9 +335,12 @@ public final class DspConnectionManager implements AutoCloseable {
         void readerLoop() {
             byte[] buffer = new byte[2048];
             try {
-                while (active.get() && !closing.get()) {
+                while (active.get() && current == session) {
                     int read = in.read(buffer);
                     if (read < 0) {
+                        if (decoder != null && decoder.pendingBytes() > 0) {
+                            throw new IOException("Unvollstaendiger DSP-Frame fuer USB.");
+                        }
                         return;
                     }
                     if (read == 0) {
@@ -370,46 +348,66 @@ public final class DspConnectionManager implements AutoCloseable {
                     }
                     byte[] chunk = Arrays.copyOf(buffer, read);
                     waitForControlRelease();
-                    injectPcToDsp(chunk);
+                    if (decoder == null) {
+                        writeToTarget(session, chunk);
+                    } else {
+                        forwardUsbFrames(chunk);
+                    }
                 }
-            } catch (IOException e) {
-                if (active.get() && trafficLogger != null) {
-                    trafficLogger.addNote("Client-Fehler (" + address + "): " + e.getMessage());
+            } catch (IOException | IllegalArgumentException error) {
+                synchronized (session.writeLock) {
+                    if (current == session && active.get()) {
+                        session.logger.addNote("Client-Fehler (" + address + "): " + error.getMessage());
+                    }
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } finally {
-                close();
+                disconnect();
             }
         }
 
-        boolean send(byte[] chunk) {
-            if (!active.get()) {
-                return false;
+        private void forwardUsbFrames(byte[] chunk) throws IOException {
+            var frames = decoder.accept(chunk);
+            if (decoder.discardedBytes() > 0) {
+                throw new IOException("Ungueltige DSP-Frame-Grenzen fuer USB.");
             }
+            for (var frame : frames) {
+                writeToTarget(session, DspTarget.usbPayload(frame.raw()));
+            }
+        }
+
+        void send(byte[] chunk) {
+            if (!active.get()) return;
             try {
-                synchronized (outLock) {
-                    out.write(chunk);
-                    out.flush();
-                }
-                return true;
+                out.write(chunk);
+                out.flush();
             } catch (IOException e) {
-                close();
-                return false;
+                disconnect();
             }
         }
 
-        void close() {
-            if (active.compareAndSet(true, false)) {
-                closeQuietly(socket);
+        private void disconnect() {
+            if (!close()) return;
+            synchronized (session.writeLock) {
+                if (current == session) session.logger.addNote("Client getrennt: " + address);
             }
+        }
+
+        boolean close() {
+            if (active.compareAndSet(true, false)) {
+                session.clients.remove(this);
+                closeQuietly(socket);
+                return true;
+            }
+            return false;
         }
     }
 
-    private static void closeQuietly(Socket socket) {
-        if (socket != null) {
+    private static void closeQuietly(Closeable connection) {
+        if (connection != null) {
             try {
-                socket.close();
+                connection.close();
             } catch (IOException ignored) {
             }
         }

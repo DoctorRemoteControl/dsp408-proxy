@@ -1,5 +1,7 @@
 package com.drremote.dsp408.proxy.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -11,6 +13,8 @@ public class ProxySessionLog {
     private int listenPort;
     private String targetHost;
     private int targetPort;
+    private String targetTransport;
+    private String usbDevice;
     private String clientAddress;
     private long bytesPcToDsp;
     private long bytesDspToPc;
@@ -71,6 +75,24 @@ public class ProxySessionLog {
 
     public void setTargetPort(int targetPort) {
         this.targetPort = targetPort;
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getTargetTransport() {
+        return targetTransport;
+    }
+
+    public void setTargetTransport(String targetTransport) {
+        this.targetTransport = targetTransport;
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getUsbDevice() {
+        return usbDevice;
+    }
+
+    public void setUsbDevice(String usbDevice) {
+        this.usbDevice = usbDevice;
     }
 
     public String getClientAddress() {

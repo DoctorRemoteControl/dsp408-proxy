@@ -9,5 +9,12 @@ if [[ ! -f "${protocol_source_dir}/pom.xml" ]]; then
     exit 2
 fi
 
+usb_source_dir="${protocol_source_dir}/dsp408-usb-hid"
+if [[ ! -f "${usb_source_dir}/pom.xml" ]]; then
+    printf '%s\n' 'Missing dsp408-usb-hid module.' 'Use a dsp408-protocol checkout that includes Linux USB HID support.' >&2
+    exit 2
+fi
+
 mvn -B -ntp -f "${protocol_source_dir}/pom.xml" install
+mvn -B -ntp -f "${usb_source_dir}/pom.xml" install
 mvn -B -ntp -f "${proxy_source_dir}/pom.xml" verify

@@ -3,11 +3,13 @@ package com.drremote.dsp408.proxy.cli;
 import com.drremote.dsp408.proxy.control.ProxyControlServer;
 import com.drremote.dsp408.proxy.server.DspProxyServer;
 import com.drremote.dsp408.proxy.server.ProxyConfig;
+import com.drremote.dsp408.proxy.server.ProxyConfig.TargetTransport;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 public final class ProxyMain {
@@ -26,7 +28,10 @@ public final class ProxyMain {
         System.out.println();
         System.out.println("Starte DSP408 Proxy ...");
         System.out.println("Track DSP verbinden mit : " + config.listenHost() + ":" + config.listenPort());
-        System.out.println("Weiterleitung an        : " + config.targetHost() + ":" + config.targetPort());
+        String target = config.targetTransport() == TargetTransport.TCP
+                ? config.targetHost() + ":" + config.targetPort()
+                : "USB HID (" + (config.usbDevice() == null ? "automatische Auswahl" : config.usbDevice()) + ")";
+        System.out.println("Weiterleitung an        : " + target);
         System.out.println("Log-Verzeichnis         : " + config.logDir().toAbsolutePath());
         if (config.streamEnabled()) {
             System.out.println("Live-Stream (Server)    : " + config.streamHost() + ":" + config.streamPort());
@@ -86,13 +91,33 @@ public final class ProxyMain {
         }
     }
 
-    private static ProxyConfig fromArgs(String[] args) {
+    static ProxyConfig fromArgs(String[] args) {
         Map<String, String> values = parseNamedArgs(args);
+
+        TargetTransport transport = switch (values.getOrDefault("target-transport", "tcp")) {
+            case "tcp" -> TargetTransport.TCP;
+            case "usb" -> TargetTransport.USB;
+            default -> throw new IllegalArgumentException("--target-transport erwartet tcp oder usb");
+        };
+        String usbDevice = values.get("usb-device");
+        if (transport == TargetTransport.USB) {
+            if (values.containsKey("target-host") || values.containsKey("target-ip")
+                    || values.containsKey("target-port")) {
+                throw new IllegalArgumentException("USB-Ziele verwenden --usb-device statt --target-host oder --target-port");
+            }
+            usbDevice = validateUsbDevice(usbDevice);
+        } else if (usbDevice != null) {
+            throw new IllegalArgumentException("--usb-device erfordert --target-transport usb");
+        }
 
         String listenHost = values.getOrDefault("listen-host", "127.0.0.1");
         int listenPort = Integer.parseInt(values.getOrDefault("listen-port", "9761"));
-        String targetHost = values.getOrDefault("target-host", values.getOrDefault("target-ip", "192.168.0.166"));
-        int targetPort = Integer.parseInt(values.getOrDefault("target-port", "9761"));
+        String targetHost = transport == TargetTransport.TCP
+                ? values.getOrDefault("target-host", values.getOrDefault("target-ip", "192.168.0.166"))
+                : null;
+        int targetPort = transport == TargetTransport.TCP
+                ? Integer.parseInt(values.getOrDefault("target-port", "9761"))
+                : 0;
         Path logDir = Path.of(values.getOrDefault("log-dir", "proxy_logs"));
         String streamHost = values.get("stream-host");
         Integer streamPort = values.containsKey("stream-port")
@@ -112,8 +137,23 @@ public final class ProxyMain {
                 streamHost,
                 streamPort,
                 controlHost,
-                controlPort
+                controlPort,
+                transport,
+                usbDevice
         );
+    }
+
+    private static String validateUsbDevice(String selector) {
+        if (selector == null) return null;
+        if (selector.regionMatches(true, 0, "hid:", 0, 4)) {
+            if (selector.matches("(?i)hid:[0-9a-f]{64}")) {
+                return selector.toLowerCase(Locale.ROOT);
+            }
+        } else if (Path.of(selector).isAbsolute()) {
+            return selector;
+        }
+        throw new IllegalArgumentException(
+                "--usb-device erwartet einen absoluten Linux-Geraetepfad oder hid:<64 Hex-Zeichen>");
     }
 
     private static ProxyConfig promptInteractive() throws Exception {
@@ -212,5 +252,12 @@ public final class ProxyMain {
         System.out.println("    --log-dir proxy_logs \\");
         System.out.println("    --stream-host 127.0.0.1 --stream-port 19081 \\");
         System.out.println("    --control-host 127.0.0.1 --control-port 19082");
+        System.out.println();
+        System.out.println("USB-Ziel unter Linux und Windows:");
+        System.out.println("    --target-transport usb");
+        System.out.println("    Linux:   --usb-device /dev/hidrawN");
+        System.out.println("    Windows: --usb-device hid:<64 Hex-Zeichen> (Raider: usb-devices)");
+        System.out.println("    Ohne --usb-device wird ein einzelnes unterstuetztes Geraet automatisch ausgewaehlt.");
+        System.out.println("    USB erlaubt DSP-Sitzungs- und Leseanfragen.");
     }
 }

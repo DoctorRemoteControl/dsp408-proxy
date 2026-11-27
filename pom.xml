@@ -7,7 +7,7 @@
     <artifactId>dsp408-proxy</artifactId>
     <version>0.1.0-SNAPSHOT</version>
     <name>DSP408 Proxy</name>
-    <description>Standalone TCP proxy and session analyzer for DSP408 / Track DSP traffic</description>
+    <description>Standalone TCP and USB target proxy and session analyzer for DSP408 / Track DSP traffic</description>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -20,6 +20,11 @@
         <dependency>
             <groupId>de.drremote</groupId>
             <artifactId>dsp408-protocol</artifactId>
+            <version>0.1.0-SNAPSHOT</version>
+        </dependency>
+        <dependency>
+            <groupId>de.drremote</groupId>
+            <artifactId>dsp408-usb-hid</artifactId>
             <version>0.1.0-SNAPSHOT</version>
         </dependency>
         <dependency>

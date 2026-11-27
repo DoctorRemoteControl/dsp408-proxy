@@ -11,8 +11,21 @@ public record ProxyConfig(
         String streamHost,
         Integer streamPort,
         String controlHost,
-        Integer controlPort
+        Integer controlPort,
+        TargetTransport targetTransport,
+        String usbDevice
 ) {
+    public enum TargetTransport {
+        TCP, USB
+    }
+
+    public ProxyConfig(String listenHost, int listenPort, String targetHost, int targetPort,
+                       Path logDir, String streamHost, Integer streamPort, String controlHost,
+                       Integer controlPort) {
+        this(listenHost, listenPort, targetHost, targetPort, logDir, streamHost, streamPort,
+                controlHost, controlPort, TargetTransport.TCP, null);
+    }
+
     public boolean streamEnabled() {
         return streamHost != null
                 && !streamHost.isBlank()

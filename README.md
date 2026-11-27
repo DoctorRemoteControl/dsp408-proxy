@@ -1,9 +1,9 @@
-# DSP408 TCP proxy
+# DSP408 proxy
 
 [![Verify](https://github.com/DoctorRemoteControl/dsp408-proxy/actions/workflows/verify.yml/badge.svg)](https://github.com/DoctorRemoteControl/dsp408-proxy/actions/workflows/verify.yml)
 
-The proxy forwards traffic between DSP clients and the device, logs frames and
-optionally provides a passive event stream and an active control channel.
+The proxy accepts TCP clients and connects to the DSP over TCP or USB HID on Linux and Windows.
+It logs frames and can provide a passive event stream and an active control channel.
 It is an independent Java 21/Maven project.
 
 ## Build and help
@@ -21,7 +21,8 @@ checkout alongside this project. From `tracks-dsp-proxy`, run:
 bash ci/verify.sh
 ```
 
-The script installs the shared library locally, then verifies the proxy.
+The script installs the shared wire protocol and its `dsp408-usb-hid` module
+locally, then verifies the proxy. Use a protocol checkout containing the HID module.
 Set `DSP408_PROTOCOL_DIR` for another source location. For the same library
 source as the hosted build, use the exact commit recorded in
 [`ci/protocol-revision`](ci/protocol-revision). Then display help:
@@ -48,7 +49,8 @@ cross-repository access needs separate authentication configuration. No Maven
 package is currently published here. No license file has been selected.
 
 After a reviewed protocol update, publish its source commit and update
-`ci/protocol-revision` to that exact full SHA before verifying the consumer.
+`ci/protocol-revision` to the exact full SHA for hosted verification. The
+previous wire-only revision lacks the required HID module.
 Local `ci/verify.sh` builds the supplied source checkout, including local
 changes; it does not automatically fetch or enforce the hosted revision.
 
@@ -78,6 +80,39 @@ Without arguments, an interactive configuration dialog opens.
 Keep the terminal open. The proxy accepts `status` and `quit` there; EOF on
 stdin also stops it. Starting it in the background with stdin immediately
 detached therefore does not create a persistent service.
+
+### USB target on Linux and Windows
+
+Select USB on the proxy and keep the TCP stream and control addresses in Raider.
+The proxy automatically selects a single supported HID interface.
+
+On Linux, run the proxy with the following options.
+
+```bash
+java -jar target/dsp408-proxy-0.1.0-SNAPSHOT-all.jar \
+  --target-transport usb \
+  --stream-host 127.0.0.1 --stream-port 19081 \
+  --control-host 127.0.0.1 --control-port 19082 \
+  --log-dir ../../../Betriebsdaten/DSP408/proxy-logs
+```
+
+Add `--usb-device /dev/hidrawN` to select one explicitly. The process needs read
+and write permission for that HID device.
+
+On Windows, run the proxy from PowerShell.
+
+```powershell
+java -jar target/dsp408-proxy-0.1.0-SNAPSHOT-all.jar --target-transport usb --stream-host 127.0.0.1 --stream-port 19081 --control-host 127.0.0.1 --control-port 19082
+```
+
+To select a device explicitly, copy its selector from Raider's `usb-devices`
+output and pass it with `--usb-device`. Windows selectors use `hid:` followed by
+64 hexadecimal characters.
+
+USB forwarding accepts validated DSP session and read commands, including
+Raider `connect`, `identify` and `dump` through the proxy. Control requests for
+other opcodes return a JSON error. A binary client that sends a malformed frame
+or an unsupported command is disconnected and the reason is recorded in the log.
 
 ## What does each connection do?
 
@@ -110,8 +145,10 @@ set the required bind address there with `--listen-host`.
 | --- | --- |
 | `--listen-host` | `127.0.0.1`; GUI listener |
 | `--listen-port` | `9761` |
+| `--target-transport` | `tcp` (default) or `usb` |
 | `--target-host` | `192.168.0.166`; alias `--target-ip` |
 | `--target-port` | `9761` |
+| `--usb-device` | Optional Linux HID path or Windows HID selector in USB mode |
 | `--log-dir` | `proxy_logs` |
 | `--stream-host`, `--stream-port` | optional pair to enable the stream |
 | `--control-host`, `--control-port` | optional pair to enable control |
@@ -149,9 +186,10 @@ argument, this analysis program displays its usage; it does not recognize
 | Raider cannot reach stream/control | Both host/port pairs set at startup? Correct endpoint? Proxy still active? |
 | No events in capture | Stream connection active, but possibly no traffic during the window; GUI actions require the GUI to connect through the proxy |
 | DSP unreachable | Target IP/port and existing device session; a running listener does not prove a device connection |
+| USB DSP unreachable | Check the selected HID path or selector, device access, and whether another program holds the device |
 | GUI works but Raider does not | GUI listener 9761 is separate from stream 19081 and control 19082 |
 | Proxy exits after startup | stdin closed? The interactive program needs an open terminal |
-| Maven cannot find the library | Use the workspace build or install `dsp408-protocol` locally first |
+| Maven cannot find a library | Use the workspace build or install the shared modules with `bash ci/verify.sh` |
 
 [Raider workflows](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/WORKFLOWS.md) describe subsequent
 recording and offline analysis. [Architecture](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/ARCHITECTURE.md) shows the

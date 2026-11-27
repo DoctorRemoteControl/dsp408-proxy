@@ -3,6 +3,7 @@ package com.drremote.dsp408.proxy.server;
 import com.drremote.dsp408.proxy.stream.NdjsonStreamServer;
 import com.drremote.dsp408.proxy.stream.NoopTrafficSink;
 import com.drremote.dsp408.proxy.stream.TrafficSink;
+import de.drremote.dsp408.usb.hid.DspUsbTransport;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class DspProxyServer implements Closeable {
     private final ProxyConfig config;
+    private final DspUsbTransport.Opener usbOpener;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     private ServerSocket serverSocket;
@@ -25,7 +27,12 @@ public final class DspProxyServer implements Closeable {
     private DspConnectionManager connectionManager;
 
     public DspProxyServer(ProxyConfig config) {
+        this(config, DspUsbTransport::open);
+    }
+
+    DspProxyServer(ProxyConfig config, DspUsbTransport.Opener usbOpener) {
         this.config = config;
+        this.usbOpener = usbOpener;
     }
 
     public boolean isSessionActive() {
@@ -45,19 +52,18 @@ public final class DspProxyServer implements Closeable {
     }
 
     public boolean injectPcToDsp(byte[] frame) {
-        if (connectionManager == null) {
-            return false;
-        }
-        if (!connectionManager.ensureConnected()) {
-            return false;
-        }
         try {
-            connectionManager.injectPcToDsp(frame);
+            sendFrame(frame);
             return true;
-        } catch (IOException e) {
+        } catch (IOException | IllegalArgumentException e) {
             System.out.println("[PROXY] Inject fehlgeschlagen: " + e.getMessage());
             return false;
         }
+    }
+
+    public void sendFrame(byte[] frame) throws IOException {
+        if (connectionManager == null) throw new IOException("Proxy wurde nicht gestartet.");
+        connectionManager.connectAndInject(frame);
     }
 
     public boolean ensureStandaloneSession() {
@@ -88,12 +94,16 @@ public final class DspProxyServer implements Closeable {
             streamSink = new NdjsonStreamServer(config.streamHost(), config.streamPort());
         }
 
-        connectionManager = new DspConnectionManager(config, streamSink);
+        connectionManager = new DspConnectionManager(config, streamSink, usbOpener);
 
         serverSocket = new ServerSocket();
         serverSocket.bind(new InetSocketAddress(config.listenHost(), config.listenPort()));
         running.set(true);
         acceptThread = Thread.ofVirtual().name("dsp-proxy-accept").start(this::acceptLoop);
+    }
+
+    int listenPort() {
+        return serverSocket.getLocalPort();
     }
 
     private void acceptLoop() {
