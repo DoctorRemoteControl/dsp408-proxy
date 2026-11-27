@@ -8,6 +8,7 @@ if [[ ! -f "${protocol_source_dir}/pom.xml" ]]; then
     printf '%s\n' 'Missing dsp408-protocol source checkout.' 'Place it alongside the proxy or set DSP408_PROTOCOL_DIR to its directory.' >&2
     exit 2
 fi
+protocol_source_dir="$(cd -- "$protocol_source_dir" && pwd -P)"
 
 usb_source_dir="${protocol_source_dir}/dsp408-usb-hid"
 if [[ ! -f "${usb_source_dir}/pom.xml" ]]; then
