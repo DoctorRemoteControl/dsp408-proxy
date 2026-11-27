@@ -8,14 +8,15 @@ It is an independent Java 21/Maven project.
 
 ## Build and help
 
-From the [multi-project build instructions](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/DEVELOPMENT.md#building):
+Run the Maven reactor from the root of the
+[shared DSP408 workspace](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/DEVELOPMENT.md#building).
 
 ```bash
 mvn -B -ntp verify
 ```
 
-For an individual build, provide the independent `dsp408-protocol` source
-checkout alongside this project. From `tracks-dsp-proxy`, run:
+For a standalone build, place a [`dsp408-protocol` source checkout](https://github.com/DoctorRemoteControl/dsp408-protocol)
+beside the proxy checkout. Run this command with Bash from the proxy checkout.
 
 ```bash
 bash ci/verify.sh
@@ -65,13 +66,11 @@ java -jar target/dsp408-proxy-0.1.0-SNAPSHOT-all.jar \
   --listen-host 127.0.0.1 --listen-port 9761 \
   --target-host 192.168.0.166 --target-port 9761 \
   --stream-host 127.0.0.1 --stream-port 19081 \
-  --control-host 127.0.0.1 --control-port 19082 \
-  --log-dir ../../../Betriebsdaten/DSP408/proxy-logs
+  --control-host 127.0.0.1 --control-port 19082
 ```
 
-The log path matches the local `drremote` layout. For a checkout elsewhere,
-choose a suitable path with `--log-dir`. Without this parameter, the program
-defaults to `proxy_logs` relative to the working directory.
+Logs go to `proxy_logs` relative to the working directory by default.
+Use `--log-dir` to choose another location.
 
 **Stream and control are enabled only when both host and port are specified
 for each.** They are not automatically included in a default startup.
@@ -92,8 +91,7 @@ On Linux, run the proxy with the following options.
 java -jar target/dsp408-proxy-0.1.0-SNAPSHOT-all.jar \
   --target-transport usb \
   --stream-host 127.0.0.1 --stream-port 19081 \
-  --control-host 127.0.0.1 --control-port 19082 \
-  --log-dir ../../../Betriebsdaten/DSP408/proxy-logs
+  --control-host 127.0.0.1 --control-port 19082
 ```
 
 Add `--usb-device /dev/hidrawN` to select one explicitly. The process needs read
@@ -107,7 +105,8 @@ java -jar target/dsp408-proxy-0.1.0-SNAPSHOT-all.jar --target-transport usb --st
 
 To select a device explicitly, copy its selector from Raider's `usb-devices`
 output and pass it with `--usb-device`. Windows selectors use `hid:` followed by
-64 hexadecimal characters.
+64 hexadecimal characters. Native Windows DSP exchanges still await hardware
+verification. See the [shared USB transport notes](https://github.com/DoctorRemoteControl/dsp408-protocol/tree/main/dsp408-usb-hid).
 
 USB forwarding accepts validated DSP session and read commands, including
 Raider `connect`, `identify` and `dump` through the proxy. Control requests for
@@ -121,7 +120,7 @@ or an unsupported command is disconnected and the reason is recorded in the log.
 | `192.168.0.166:9761` | target device, binary DSP protocol | proxy |
 | `127.0.0.1:9761` | proxy's GUI/DSP client listener | original software or another DSP client |
 | `127.0.0.1:19081` | NDJSON over TCP, passive event stream | Raider `capture` and stream consumers |
-| `127.0.0.1:19082` | JSON lines over TCP, control channel | Raider `connect`/`identify`/`dump`/`apply`, active scripts and tools |
+| `127.0.0.1:19082` | JSON lines over TCP, control channel | Raider `connect`/`identify`/`dump`, `apply` with TCP targets, active scripts and tools |
 
 `stream-host` is a **server's local bind address**. The analyzer connects to
 this listener; no receiving server needs to run on the analyzer. Control is
