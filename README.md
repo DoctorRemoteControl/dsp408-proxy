@@ -55,7 +55,8 @@ changes; it does not automatically fetch or enforce the hosted revision.
 ## Start for Raider
 
 Run this command from the proxy project. It starts live access; the IP is the
-local example setup and must be adjusted for a different device:
+local example setup. Set `--target-host` to the intended DSP when working with
+both firmware variants.
 
 ```bash
 java -jar target/dsp408-proxy-0.1.0-SNAPSHOT-all.jar \
@@ -123,9 +124,13 @@ Both traffic directions use the
 field determines frame boundaries; `10 03` inside a payload does not terminate
 a frame prematurely. Checksum status is retained in recordings.
 
-Raw logs are source material. Raider interprets gain, mute or delay fields
-using its documented firmware/source mappings. Recording alone does not let
-the proxy confirm a field's meaning.
+The proxy carries the original firmware identity and configuration replies
+for both DSP408 V0104 and FIR408 V0113P. Keep the identity reply with a
+recording so the consumer can select the matching catalog. Raider interprets
+the recorded fields according to their firmware and source evidence.
+After enabling control, Raider's `identify` command checks which DSP the
+proxy reached. The [CLI reference](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/CLI.md)
+describes identity and dump commands.
 
 Saved sessions can be analyzed with the included analysis CLI:
 
