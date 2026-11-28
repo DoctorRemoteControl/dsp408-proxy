@@ -33,6 +33,8 @@ public final class DspProxyCommandClassifier {
             case 0x29 -> new DspProxyCommand(cmd, "Read-Presetname", DspProxyCommandType.READ, len, data, "");
             case 0x33 -> new DspProxyCommand(cmd, "Write-Parameter", DspProxyCommandType.WRITE, len, data, "");
             case 0x34 -> new DspProxyCommand(cmd, "Set-Gain", DspProxyCommandType.WRITE, len, data, "");
+            case 0x39 -> new DspProxyCommand(cmd, "Set-Test-Tone", DspProxyCommandType.WRITE, len, data, "");
+            case 0x40 -> new DspProxyCommand(cmd, "Read-Meters", DspProxyCommandType.READ, len, data, "");
             default -> new DspProxyCommand(cmd, "Cmd-0x" + String.format("%02X", cmd), DspProxyCommandType.OTHER, len, data, "");
         };
     }

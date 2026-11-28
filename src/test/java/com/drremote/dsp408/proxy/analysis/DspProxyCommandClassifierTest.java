@@ -24,4 +24,12 @@ class DspProxyCommandClassifierTest {
         assertEquals(0x34, command.commandCode());
         assertEquals(DspProxyCommandType.WRITE, command.type());
     }
+
+    @Test
+    void distinguishesTestToneWritesFromMeterReadsInCapturedTraffic() {
+        var tone = DspProxyCommandClassifier.classify(DspHex.hexToBytes("00010339031E"));
+        assertEquals(DspProxyCommandType.WRITE, tone.type());
+        var meters = DspProxyCommandClassifier.classify(DspHex.hexToBytes("00010140"));
+        assertEquals(DspProxyCommandType.READ, meters.type());
+    }
 }
