@@ -6,6 +6,12 @@ The proxy accepts TCP clients and connects to a DSP over TCP or over USB HID
 on Linux and Windows. It logs DSP frames and can expose a passive event stream
 and an active control channel for DSP Raider.
 
+**Mini and Mini Pro over USB.** For a DSP that identifies as `4x4MINI V010`
+or `4x4MINIPRO V010`, the [USB target setup](#usb-target-on-linux-and-windows)
+lets TCP clients send session and read requests and observe the resulting DSP
+frames in the event stream. For a local configuration snapshot, start with
+[direct USB reads in Raider](https://github.com/DoctorRemoteControl/DSP408-Raider#read-or-capture-a-live-device).
+
 ## Build and help
 
 Use JDK 21 and Maven. For a standalone Bash build, clone both repositories
