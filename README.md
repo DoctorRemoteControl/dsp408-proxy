@@ -2,69 +2,50 @@
 
 [![Verify](https://github.com/DoctorRemoteControl/dsp408-proxy/actions/workflows/verify.yml/badge.svg)](https://github.com/DoctorRemoteControl/dsp408-proxy/actions/workflows/verify.yml)
 
-The proxy accepts TCP clients and connects to the DSP over TCP or USB HID on Linux and Windows.
-It logs frames and can provide a passive event stream and an active control channel.
-It is an independent Java 21/Maven project.
+The proxy accepts TCP clients and connects to a DSP over TCP or over USB HID
+on Linux and Windows. It logs DSP frames and can expose a passive event stream
+and an active control channel for DSP Raider.
 
 ## Build and help
 
-Run the Maven reactor from the root of the
-[shared DSP408 workspace](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/DEVELOPMENT.md#building).
+Use JDK 21 and Maven. For a standalone Bash build, clone both repositories
+into the same parent directory and check out the commit in
+[`ci/protocol-revision`](ci/protocol-revision).
 
 ```bash
-mvn -B -ntp verify
-```
-
-For a standalone build, place a [`dsp408-protocol` source checkout](https://github.com/DoctorRemoteControl/dsp408-protocol)
-beside the proxy checkout. Run this command with Bash from the proxy checkout.
-
-```bash
+git clone https://github.com/DoctorRemoteControl/dsp408-protocol.git
+git clone https://github.com/DoctorRemoteControl/dsp408-proxy.git
+cd dsp408-proxy
+git -C ../dsp408-protocol checkout --detach "$(cat ci/protocol-revision)"
 bash ci/verify.sh
 ```
 
-The script installs the shared wire protocol and its `dsp408-usb-hid` module
-locally, then verifies the proxy. Use a protocol checkout containing the HID module.
-Set `DSP408_PROTOCOL_DIR` for another source location. For the same library
-source as the hosted build, use the exact commit recorded in
-[`ci/protocol-revision`](ci/protocol-revision). Then display help:
+The script installs the wire and USB HID modules before verifying the proxy.
+Use `DSP408_PROTOCOL_DIR` to supply a protocol checkout in another location.
+Maven resolves third-party dependencies on the first build. For a standalone
+build in PowerShell, check out the same protocol commit, run the two Maven
+install commands in the protocol checkout, and run `mvn -B -ntp verify` from
+the proxy checkout. [Protocol install commands](https://github.com/DoctorRemoteControl/dsp408-protocol#building)
+
+In the shared DSP408 workspace, run `mvn -B -ntp verify` from the directory
+containing the workspace POM. [Multi-project build](https://github.com/DoctorRemoteControl/DSP408-Raider/blob/main/docs/DEVELOPMENT.md#building)
+
+After building, run help from the proxy checkout.
 
 ```bash
 java -jar target/dsp408-proxy-0.1.0-SNAPSHOT-all.jar --help
 ```
 
-## Automated verification
-
-The [GitHub Actions workflow](.github/workflows/verify.yml) prepares
-verification on pushes, pull requests and manual runs. It checks out
-`DoctorRemoteControl/dsp408-protocol` at the full commit SHA recorded in
-`ci/protocol-revision`, validates the SHA format and runs `ci/verify.sh` with
-Java 21 and a fresh temporary Maven repository. The actions themselves are
-pinned to full commits; no dependency cache or physical DSP is used.
-
-Source repository: [DoctorRemoteControl/dsp408-proxy](https://github.com/DoctorRemoteControl/dsp408-proxy).
-[GitHub Actions](https://github.com/DoctorRemoteControl/dsp408-proxy/actions/workflows/verify.yml)
-records the result for each published revision. A proxy clone alone does not
-include the protocol source or its Maven artifact. The workflow currently
-assumes readable protocol source without an additional secret; private
-cross-repository access needs separate authentication configuration. No Maven
-package is currently published here. No license file has been selected.
-
-After a reviewed protocol update, publish its source commit and update
-`ci/protocol-revision` to the exact full SHA for hosted verification. The
-previous wire-only revision lacks the required HID module.
-Local `ci/verify.sh` builds the supplied source checkout, including local
-changes; it does not automatically fetch or enforce the hosted revision.
-
 ## Start for Raider
 
-Run this command from the proxy project. It starts live access; the IP is the
-local example setup. Set `--target-host` to the intended DSP when working with
-both firmware variants.
+For a TCP target, replace `192.0.2.10` with your DSP's address and use its
+actual port. Run from the proxy checkout. This example binds the listeners to
+loopback for an editor and Raider on the same computer as the proxy.
 
 ```bash
 java -jar target/dsp408-proxy-0.1.0-SNAPSHOT-all.jar \
   --listen-host 127.0.0.1 --listen-port 9761 \
-  --target-host 192.168.0.166 --target-port 9761 \
+  --target-host 192.0.2.10 --target-port 9761 \
   --stream-host 127.0.0.1 --stream-port 19081 \
   --control-host 127.0.0.1 --control-port 19082
 ```
@@ -72,9 +53,8 @@ java -jar target/dsp408-proxy-0.1.0-SNAPSHOT-all.jar \
 Logs go to `proxy_logs` relative to the working directory by default.
 Use `--log-dir` to choose another location.
 
-**Stream and control are enabled only when both host and port are specified
-for each.** They are not automatically included in a default startup.
-Without arguments, an interactive configuration dialog opens.
+Supply both host and port for each stream and control listener to enable it.
+Without arguments, the proxy prompts for its configuration in the terminal.
 
 Keep the terminal open. The proxy accepts `status` and `quit` there; EOF on
 stdin also stops it. Starting it in the background with stdin immediately
@@ -85,7 +65,7 @@ detached therefore does not create a persistent service.
 Select USB on the proxy and keep the TCP stream and control addresses in Raider.
 The proxy automatically selects a single supported HID interface.
 
-On Linux, run the proxy with the following options.
+On Linux, run the following command.
 
 ```bash
 java -jar target/dsp408-proxy-0.1.0-SNAPSHOT-all.jar \
@@ -105,32 +85,38 @@ java -jar target/dsp408-proxy-0.1.0-SNAPSHOT-all.jar --target-transport usb --st
 
 To select a device explicitly, copy its selector from Raider's `usb-devices`
 output and pass it with `--usb-device`. Windows selectors use `hid:` followed by
-64 hexadecimal characters. Native Windows DSP exchanges still await hardware
-verification. See the [shared USB transport notes](https://github.com/DoctorRemoteControl/dsp408-protocol/tree/main/dsp408-usb-hid).
+64 hexadecimal characters. Linux bench tests verified configuration reads on
+DSP408 V0104 and FIR408 V0113P. Windows CI verifies HID library loading and
+enumeration. A physical DSP exchange under native Windows remains unverified.
+[Shared USB transport](https://github.com/DoctorRemoteControl/dsp408-protocol/tree/main/dsp408-usb-hid)
 
 USB forwarding accepts validated DSP session and read commands, including
-Raider `connect`, `identify` and `dump` through the proxy. Control requests for
-other opcodes return a JSON error. A binary client that sends a malformed frame
-or an unsupported command is disconnected and the reason is recorded in the log.
+Raider `connect`, `identify` and `dump` through the proxy. Keep Raider on its
+default proxy transport for these commands. Use Raider's `--transport usb`
+when Raider opens the local USB interface itself. [Direct USB reads](https://github.com/DoctorRemoteControl/DSP408-Raider/blob/main/docs/WORKFLOWS.md#2-read-current-state)
+
+Control requests for other opcodes return a JSON error. A binary client that
+sends a malformed frame or an unsupported command is disconnected and the
+reason is recorded in the log. For raw USB transfers, use a USB capture tool
+on the host and analyze the recording with Raider's `usb-decode`. [Raw USB capture](https://github.com/DoctorRemoteControl/DSP408-Raider/blob/main/docs/USB-CAPTURE.md)
 
 ## What does each connection do?
 
 | Example endpoint | Protocol / role | Client |
 | --- | --- | --- |
-| `192.168.0.166:9761` | target device, binary DSP protocol | proxy |
+| `192.0.2.10:9761` | example target device, binary DSP protocol | proxy |
 | `127.0.0.1:9761` | proxy's GUI/DSP client listener | original software or another DSP client |
 | `127.0.0.1:19081` | NDJSON over TCP, passive event stream | Raider `capture` and stream consumers |
 | `127.0.0.1:19082` | JSON lines over TCP, control channel | Raider `connect`/`identify`/`dump`, `apply` with TCP targets, active scripts and tools |
 
-`stream-host` is a **server's local bind address**. The analyzer connects to
-this listener; no receiving server needs to run on the analyzer. Control is
-also a TCP listener, not an HTTP or WebSocket API.
+`--listen-host`, `--stream-host` and `--control-host` are local bind addresses
+on the proxy computer. Raider uses reachable addresses when connecting. The
+stream and control channels both use JSON lines over TCP.
 
 Event fields, control commands and the distinction between proxy responses
 and DSP responses are documented in the [interface reference](PROTOCOL.md).
-Raider's explicit [application workflow](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/EXECUTION.md)
-checks actual DSP ACKs and readback; a successful proxy control response alone
-is insufficient.
+Raider's explicit application workflow checks the DSP ACKs and readback for
+each transmitted change. [Raider execution guide](https://github.com/DoctorRemoteControl/DSP408-Raider/blob/main/docs/EXECUTION.md)
 
 For reads, control can establish or reuse a device session. The GUI does not
 need to run. For GUI captures, the original software must connect through the
@@ -160,13 +146,11 @@ Both traffic directions use the
 field determines frame boundaries; `10 03` inside a payload does not terminate
 a frame prematurely. Checksum status is retained in recordings.
 
-The proxy carries the original firmware identity and configuration replies
-for both DSP408 V0104 and FIR408 V0113P. Keep the identity reply with a
-recording so the consumer can select the matching catalog. Raider interprets
-the recorded fields according to their firmware and source evidence.
-After enabling control, Raider's `identify` command checks which DSP the
-proxy reached. The [CLI reference](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/CLI.md)
-describes identity and dump commands.
+The proxy carries the original firmware identity and configuration replies.
+Keep the identity reply with a recording so Raider can select the matching
+profile and report fields supported by firmware evidence. With control
+enabled, use Raider's `identify` command to check which DSP the proxy
+reached. [Raider CLI reference](https://github.com/DoctorRemoteControl/DSP408-Raider/blob/main/docs/CLI.md)
 
 Saved sessions can be analyzed with the included analysis CLI:
 
@@ -190,6 +174,16 @@ argument, this analysis program displays its usage; it does not recognize
 | Proxy exits after startup | stdin closed? The interactive program needs an open terminal |
 | Maven cannot find a library | Use the workspace build or install the shared modules with `bash ci/verify.sh` |
 
-[Raider workflows](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/WORKFLOWS.md) describe subsequent
-recording and offline analysis. [Architecture](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/ARCHITECTURE.md) shows the
-separation between framing, transport and the parameter model.
+[Raider workflows](https://github.com/DoctorRemoteControl/DSP408-Raider/blob/main/docs/WORKFLOWS.md) cover recording and offline analysis. [Architecture](https://github.com/DoctorRemoteControl/DSP408-Raider/blob/main/docs/ARCHITECTURE.md) shows the framing, transport and parameter layers.
+
+## Automated verification
+
+GitHub Actions runs `ci/verify.sh` with Java 21 and a fresh Maven repository.
+It checks out the protocol commit named in `ci/protocol-revision`. Local
+verification builds the source checkout supplied by the caller, including any
+local changes. The hosted workflow expects readable protocol source and uses
+saved, synthetic or local test data. [Workflow](.github/workflows/verify.yml)
+
+After a reviewed protocol update, set `ci/protocol-revision` to that full
+commit SHA once it is available in the source repository. The proxy is built
+from source and currently has no project license file.
