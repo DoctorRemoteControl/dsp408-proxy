@@ -82,7 +82,9 @@ public final class DspProxyCommandClassifier {
             return new DspProxyCommand(-1, "Unknown", OTHER,
                     payload == null ? 0 : payload.length, new byte[0], "Short payload");
         }
-        if (payload[0] != 0x00 || payload[1] != 0x01) {
+        // The editor addresses individual DSPs from 1 to 254.
+        int target = Byte.toUnsignedInt(payload[1]);
+        if (payload[0] != 0x00 || target == 0 || target == 255) {
             return new DspProxyCommand(-1, "Unknown", OTHER, payload.length,
                     Arrays.copyOf(payload, payload.length), "Unknown request header");
         }

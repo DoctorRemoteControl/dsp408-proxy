@@ -60,6 +60,18 @@ class DspProxyCommandClassifierTest {
     }
 
     @Test
+    void recognizesRequestsToTheEditorTargetAddress() {
+        for (int address : new int[]{1, 2, 250, 254}) {
+            var request = new byte[]{0, (byte) address, 3, 0x35, 11, 1};
+            assertEquals(DspProxyCommandType.WRITE, DspProxyCommandClassifier.classify(request).type());
+        }
+        for (int address : new int[]{0, 255}) {
+            var request = new byte[]{0, (byte) address, 3, 0x35, 11, 1};
+            assertEquals(DspProxyCommandType.OTHER, DspProxyCommandClassifier.classify(request).type());
+        }
+    }
+
+    @Test
     void sessionReportUsesThePeqGainWordAndSkipsInvalidCandidates() {
         var frames = List.of("00010A3306015A00AA00100001", "000104340b00", "000103350b01").stream()
                 .map(hex -> {
