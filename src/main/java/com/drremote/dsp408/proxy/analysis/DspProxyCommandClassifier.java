@@ -2,40 +2,101 @@ package com.drremote.dsp408.proxy.analysis;
 
 import java.util.Arrays;
 
+import static com.drremote.dsp408.proxy.analysis.DspProxyCommandType.OTHER;
+import static com.drremote.dsp408.proxy.analysis.DspProxyCommandType.READ;
+import static com.drremote.dsp408.proxy.analysis.DspProxyCommandType.WRITE;
+
 public final class DspProxyCommandClassifier {
     private DspProxyCommandClassifier() {
     }
 
+    // Lengths count the opcode and data, as in the request's length byte.
+    // Category describes a request seen on the wire, irrespective of its eventual ACK.
+    private enum Request {
+        INIT(0x10, OTHER, "Handshake-Init", 1),
+        CONFIRM(0x12, OTHER, "KeepAlive", 1),
+        IDENTIFY(0x13, OTHER, "Handshake-Ack", 1),
+        ACTIVE_PRESET(0x14, READ, "Read-Active-Preset", 1),
+        DELAY_UNIT(0x15, WRITE, "Set-Delay-Unit", 2),
+        RECALL(0x20, WRITE, "Recall-Preset", 2),
+        STORE(0x21, WRITE, "Store-Preset", 2),
+        DIRECTORY(0x22, READ, "Read-Preset-Availability", 1),
+        PRESET_NAME(0x26, WRITE, "Set-Preset-Name", 15),
+        BLOCK(0x27, READ, "Read-Parameterblock", 2),
+        SLOT_NAME(0x29, READ, "Read-Presetname", 2),
+        COPY(0x2A, WRITE, "Copy-Channel", 3),
+        SYSTEM(0x2C, READ, "SystemInfo", 1),
+        LOGIN(0x2D, WRITE, "Login-PIN", 6),
+        COMPRESSOR(0x30, WRITE, "Set-Compressor", 12, 16),
+        LOW_PASS(0x31, WRITE, "Set-Low-Pass", 5, 6),
+        HIGH_PASS(0x32, WRITE, "Set-High-Pass", 5, 6),
+        PEQ(0x33, WRITE, "Write-Parameter", 10),
+        GAIN(0x34, WRITE, "Set-Gain", 4),
+        MUTE(0x35, WRITE, "Set-Mute", 3),
+        PHASE(0x36, WRITE, "Set-Polarity", 3),
+        DELAY(0x38, WRITE, "Set-Delay", 4),
+        TONE(0x39, WRITE, "Set-Test-Tone", 3),
+        ROUTE(0x3A, WRITE, "Set-Routing", 3),
+        LINK(0x3B, WRITE, "Set-Link-Row", 3),
+        PEQ_BYPASS(0x3C, WRITE, "Set-PEQ-Bypass", 3),
+        NAME(0x3D, WRITE, "Set-Channel-Name", 10),
+        GATE(0x3E, WRITE, "Set-Gate", 10),
+        LIMITER(0x3F, WRITE, "Set-Limiter", 10, 12),
+        METERS(0x40, READ, "Read-Meters", 1),
+        MATRIX_GAIN(0x41, WRITE, "Set-Matrix-Gain", 5),
+        GEQ(0x48, WRITE, "Set-GEQ", 5),
+        GEQ_BYPASS(0x49, WRITE, "Set-GEQ-Bypass", 3),
+        FIR_FILTER(0x4B, WRITE, "Set-FIR-Filter", 10),
+        FIR_MODE(0x4C, WRITE, "Set-FIR-Mode", 3),
+        FIR_COEFFICIENTS(0x4E, WRITE, "Set-FIR-Coefficients"),
+        FIR_INPUT(0x4F, WRITE, "Set-FIR-Input-State", 3),
+        FIR_WINDOW(0x56, READ, "Read-FIR-Window", 4),
+        FIR_NAME(0x5B, WRITE, "Set-FIR-Name", 10);
+
+        private final int code;
+        private final DspProxyCommandType type;
+        private final String label;
+        private final int[] lengths;
+
+        Request(int code, DspProxyCommandType type, String label, int... lengths) {
+            this.code = code;
+            this.type = type;
+            this.label = label;
+            this.lengths = lengths;
+        }
+
+        boolean matchesLength(int length) {
+            if (this == FIR_COEFFICIENTS) {
+                int bytes = length - 5;
+                return bytes >= 4 && bytes <= 48 && bytes % 4 == 0;
+            }
+            for (int allowed : lengths) {
+                if (length == allowed) return true;
+            }
+            return false;
+        }
+    }
+
     public static DspProxyCommand classify(byte[] payload) {
         if (payload == null || payload.length < 4) {
-            return new DspProxyCommand(-1, "unbekannt", DspProxyCommandType.OTHER,
-                    payload == null ? 0 : payload.length, new byte[0], "Payload zu kurz");
+            return new DspProxyCommand(-1, "Unknown", OTHER,
+                    payload == null ? 0 : payload.length, new byte[0], "Short payload");
         }
-
         if (payload[0] != 0x00 || payload[1] != 0x01) {
-            return new DspProxyCommand(-1, "unbekannt", DspProxyCommandType.OTHER,
-                    payload.length, Arrays.copyOf(payload, payload.length), "Unbekanntes Header-Format");
+            return new DspProxyCommand(-1, "Unknown", OTHER, payload.length,
+                    Arrays.copyOf(payload, payload.length), "Unknown request header");
         }
 
-        int len = Byte.toUnsignedInt(payload[2]);
-        int cmd = Byte.toUnsignedInt(payload[3]);
-        int dataStart = 4;
-        int dataLen = Math.max(0, Math.min(payload.length - dataStart, len - 1));
-        byte[] data = Arrays.copyOfRange(payload, dataStart, dataStart + dataLen);
-
-        return switch (cmd) {
-            case 0x10 -> new DspProxyCommand(cmd, "Handshake-Init", DspProxyCommandType.OTHER, len, data, "");
-            case 0x12 -> new DspProxyCommand(cmd, "KeepAlive", DspProxyCommandType.OTHER, len, data, "");
-            case 0x13 -> new DspProxyCommand(cmd, "Handshake-Ack", DspProxyCommandType.OTHER, len, data, "");
-            case 0x2C -> new DspProxyCommand(cmd, "SystemInfo", DspProxyCommandType.READ, len, data, "");
-            case 0x2D -> new DspProxyCommand(cmd, "Login-PIN", DspProxyCommandType.WRITE, len, data, "");
-            case 0x27 -> new DspProxyCommand(cmd, "Read-Parameterblock", DspProxyCommandType.READ, len, data, "");
-            case 0x29 -> new DspProxyCommand(cmd, "Read-Presetname", DspProxyCommandType.READ, len, data, "");
-            case 0x33 -> new DspProxyCommand(cmd, "Write-Parameter", DspProxyCommandType.WRITE, len, data, "");
-            case 0x34 -> new DspProxyCommand(cmd, "Set-Gain", DspProxyCommandType.WRITE, len, data, "");
-            case 0x39 -> new DspProxyCommand(cmd, "Set-Test-Tone", DspProxyCommandType.WRITE, len, data, "");
-            case 0x40 -> new DspProxyCommand(cmd, "Read-Meters", DspProxyCommandType.READ, len, data, "");
-            default -> new DspProxyCommand(cmd, "Cmd-0x" + String.format("%02X", cmd), DspProxyCommandType.OTHER, len, data, "");
-        };
+        int length = Byte.toUnsignedInt(payload[2]);
+        int code = Byte.toUnsignedInt(payload[3]);
+        byte[] data = Arrays.copyOfRange(payload, 4, payload.length);
+        if (payload.length == length + 3) {
+            for (Request request : Request.values()) {
+                if (request.code == code && request.matchesLength(length)) {
+                    return new DspProxyCommand(code, request.label, request.type, length, data, "");
+                }
+            }
+        }
+        return new DspProxyCommand(code, "Cmd-0x%02X".formatted(code), OTHER, length, data, "Unrecognized request shape");
     }
 }

@@ -61,11 +61,9 @@ public final class DspProxySessionAnalyzer {
                 case OTHER -> otherCommands++;
             }
 
-            if (command.commandCode() == 0x34 || command.commandCode() == 0x33) {
-                DspProxyWriteCandidate candidate = buildWriteCandidate(frame, command);
-                if (candidate != null) {
-                    report.addWriteCandidate(candidate);
-                }
+            if (command.type() == DspProxyCommandType.WRITE
+                    && (command.commandCode() == 0x34 || command.commandCode() == 0x33)) {
+                report.addWriteCandidate(buildWriteCandidate(frame, command));
             }
         }
 
@@ -78,43 +76,27 @@ public final class DspProxySessionAnalyzer {
     }
 
     private static DspProxyWriteCandidate buildWriteCandidate(LoggedFrame frame, DspProxyCommand command) {
-        Integer channelIndex = null;
-        Integer rawValue = null;
+        byte[] data = command.data();
+        int channelIndex = Byte.toUnsignedInt(data[0]);
+        int rawValue;
         Double approxDb = null;
         String note = "";
 
         if (command.commandCode() == 0x34) {
-            byte[] data = command.data();
-            if (data.length >= 3) {
-                int packed = Byte.toUnsignedInt(data[0])
-                        | (Byte.toUnsignedInt(data[1]) << 8)
-                        | (Byte.toUnsignedInt(data[2]) << 16);
-                channelIndex = packed & 0xFF;
-                rawValue = (packed >>> 8) & 0xFFFF;
-                try {
-                    approxDb = DspGainMapping.deviceValueToApproxDb(rawValue);
-                } catch (Exception e) {
-                    note = "Gain ausserhalb des Mappings: " + e.getMessage();
-                }
+            rawValue = word(data, 1);
+            if (rawValue <= 400) {
+                approxDb = DspGainMapping.deviceValueToApproxDb(rawValue);
             } else {
-                note = "Set-Gain Payload zu kurz.";
+                note = "Channel gain outside the decoded range";
             }
-        } else if (command.commandCode() == 0x33) {
-            byte[] data = command.data();
-            if (data.length >= 9) {
-                int group = (Byte.toUnsignedInt(data[1]) << 8) | Byte.toUnsignedInt(data[0]);
-                int param = (Byte.toUnsignedInt(data[3]) << 8) | Byte.toUnsignedInt(data[2]);
-                int value = (Byte.toUnsignedInt(data[5]) << 8) | Byte.toUnsignedInt(data[4]);
-                int tail = (Byte.toUnsignedInt(data[7]) << 8) | Byte.toUnsignedInt(data[6]);
-                int flags = Byte.toUnsignedInt(data[8]);
-
-                rawValue = value;
-                note = String.format(Locale.ROOT,
-                        "Cmd33 group=0x%04X param=0x%04X tail=0x%04X flags=0x%02X",
-                        group, param, tail, flags);
-            } else {
-                note = "Cmd33 Payload zu kurz.";
+        } else {
+            rawValue = word(data, 2);
+            if (rawValue <= 240) {
+                approxDb = (rawValue - 120) / 10.0;
             }
+            note = String.format(Locale.ROOT, "PEQ band=%d frequencyRaw=%d qRaw=%d typeRaw=%d bypassRaw=%d",
+                    Byte.toUnsignedInt(data[1]) + 1, word(data, 4), Byte.toUnsignedInt(data[6]),
+                    Byte.toUnsignedInt(data[7]), Byte.toUnsignedInt(data[8]));
         }
 
         return new DspProxyWriteCandidate(
@@ -129,5 +111,9 @@ public final class DspProxySessionAnalyzer {
                 frame.getPayloadPrettyHex(),
                 note
         );
+    }
+
+    private static int word(byte[] data, int offset) {
+        return Byte.toUnsignedInt(data[offset]) | (Byte.toUnsignedInt(data[offset + 1]) << 8);
     }
 }

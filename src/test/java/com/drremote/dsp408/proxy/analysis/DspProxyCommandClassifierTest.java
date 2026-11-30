@@ -1,7 +1,11 @@
 package com.drremote.dsp408.proxy.analysis;
 
 import com.drremote.dsp408.proxy.core.DspHex;
+import com.drremote.dsp408.proxy.model.LoggedFrame;
+import com.drremote.dsp408.proxy.model.ProxySessionLog;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -31,5 +35,49 @@ class DspProxyCommandClassifierTest {
         assertEquals(DspProxyCommandType.WRITE, tone.type());
         var meters = DspProxyCommandClassifier.classify(DspHex.hexToBytes("00010140"));
         assertEquals(DspProxyCommandType.READ, meters.type());
+    }
+
+    @Test
+    void classifiesChannelWritesAndTheirDocumentedCrossoverForms() {
+        for (String hex : new String[]{
+                "000106320baa000a18", "000105310baa000a", "000103350b01", "000103360b01",
+                "000104380b6000", "0001033b0b80", "0001032a0405", "0001033a0403", "0001054106031701",
+                "0001022001", "0001022113"
+        }) {
+            assertEquals(DspProxyCommandType.WRITE, DspProxyCommandClassifier.classify(DspHex.hexToBytes(hex)).type(), hex);
+        }
+    }
+
+    @Test
+    void rejectsMalformedOrReversedRequestsAndKeepsFirWindowReadsDistinct() {
+        for (String hex : new String[]{"010003350b01", "000104350b01", "000103350b0100",
+                "000102350b", "000103320baa", "00010429000102", "000104340000"}) {
+            assertEquals(DspProxyCommandType.OTHER, DspProxyCommandClassifier.classify(DspHex.hexToBytes(hex)).type(), hex);
+        }
+        for (String hex : new String[]{"0001022900", "00010456002700", "00010114", "00010122"}) {
+            assertEquals(DspProxyCommandType.READ, DspProxyCommandClassifier.classify(DspHex.hexToBytes(hex)).type(), hex);
+        }
+    }
+
+    @Test
+    void sessionReportUsesThePeqGainWordAndSkipsInvalidCandidates() {
+        var frames = List.of("00010A3306015A00AA00100001", "000104340b00", "000103350b01").stream()
+                .map(hex -> {
+                    var frame = new LoggedFrame();
+                    frame.setDirection("PC_TO_DSP");
+                    frame.setValidFrame(true);
+                    frame.setPayloadHex(hex);
+                    return frame;
+                }).toList();
+        var session = new ProxySessionLog();
+        session.setFrames(frames);
+        var report = DspProxySessionAnalyzer.analyze(session);
+        assertEquals(2, report.getWriteCommands());
+        assertEquals(1, report.getOtherCommands());
+        assertEquals(1, report.getWriteCandidates().size());
+        var peq = report.getWriteCandidates().getFirst();
+        assertEquals(6, peq.getChannelIndex());
+        assertEquals(90, peq.getRawValue());
+        assertEquals(-3.0, peq.getApproxDb());
     }
 }
