@@ -284,6 +284,7 @@ public final class DspConnectionManager implements AutoCloseable {
         Session(DspTarget target) {
             this.target = target;
             String timestamp = TimeUtil.fileTimestamp();
+            if (config.deviceId() != null) timestamp = config.deviceId() + "_" + timestamp;
             String id = timestamp;
             Path recording = recordingPath(id);
             for (int suffix = 2; Files.exists(recording); suffix++) {
@@ -291,6 +292,7 @@ public final class DspConnectionManager implements AutoCloseable {
                 recording = recordingPath(id);
             }
             log.setSessionId(id);
+            log.setDeviceId(config.deviceId());
             log.setStartedAt(TimeUtil.nowUtc());
             log.setListenHost(config.listenHost());
             log.setListenPort(config.listenPort());

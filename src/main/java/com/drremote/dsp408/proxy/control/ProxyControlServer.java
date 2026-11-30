@@ -92,6 +92,10 @@ public final class ProxyControlServer implements Closeable {
 
             if ("status".equals(type)) {
                 out.put("ok", true);
+                if (proxyServer.getConfig().deviceId() != null) {
+                    out.put("deviceId", proxyServer.getConfig().deviceId());
+                    out.put("targetInstance", proxyServer.targetInstance());
+                }
                 out.put("sessionActive", proxyServer.isSessionActive());
                 out.put("injectReady", proxyServer.isInjectReady());
                 out.put("controlTxActive", proxyServer.isControlTransactionActive());

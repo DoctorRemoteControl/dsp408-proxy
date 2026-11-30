@@ -9,6 +9,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ProxyMainTest {
     @Test
+    void namesAnIndependentTargetAndRejectsUnsafeIds() {
+        assertEquals("subwoofer-1", ProxyMain.fromArgs(new String[]{"--device-id", "subwoofer-1"}).deviceId());
+        for (String id : new String[]{"../device", "white space", "a".repeat(65)}) {
+            assertThrows(IllegalArgumentException.class, () -> ProxyMain.fromArgs(new String[]{"--device-id", id}));
+        }
+    }
+
+    @Test
     void usesTcpUnlessUsbTargetIsSelected() {
         var config = ProxyMain.fromArgs(new String[]{"--target-ip", "127.0.0.2", "--target-port", "19761"});
         assertEquals(TargetTransport.TCP, config.targetTransport());

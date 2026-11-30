@@ -24,6 +24,8 @@ public final class NdjsonStreamServer implements TrafficSink {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final ServerSocket serverSocket;
+    private final String deviceId;
+    private final String targetInstance;
     private final Thread acceptThread;
     private final AtomicBoolean running = new AtomicBoolean(true);
     private final CopyOnWriteArrayList<ClientWriter> clients = new CopyOnWriteArrayList<>();
@@ -32,6 +34,12 @@ public final class NdjsonStreamServer implements TrafficSink {
     private final AtomicBoolean sessionOpen = new AtomicBoolean(false);
 
     public NdjsonStreamServer(String bindHost, int bindPort) throws IOException {
+        this(bindHost, bindPort, null, null);
+    }
+
+    public NdjsonStreamServer(String bindHost, int bindPort, String deviceId, String targetInstance) throws IOException {
+        this.deviceId = deviceId;
+        this.targetInstance = targetInstance;
         this.serverSocket = new ServerSocket();
         this.serverSocket.bind(new InetSocketAddress(bindHost, bindPort));
         this.acceptThread = Thread.ofVirtual().name("ndjson-stream-accept").start(this::acceptLoop);
@@ -42,6 +50,9 @@ public final class NdjsonStreamServer implements TrafficSink {
             try {
                 Socket socket = serverSocket.accept();
                 ClientWriter client = new ClientWriter(socket);
+                if (deviceId != null) {
+                    client.enqueue(serialize(Map.of("type", "proxy_target", "deviceId", deviceId, "targetInstance", targetInstance)));
+                }
                 clients.add(client);
                 client.start();
 
@@ -99,6 +110,7 @@ public final class NdjsonStreamServer implements TrafficSink {
     private Map<String, Object> buildSessionStarted(ProxySessionLog session) {
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("type", "session_started");
+        if (deviceId != null) event.put("deviceId", deviceId);
         event.put("sessionId", session.getSessionId());
         event.put("startedAt", session.getStartedAt());
         event.put("listenHost", session.getListenHost());

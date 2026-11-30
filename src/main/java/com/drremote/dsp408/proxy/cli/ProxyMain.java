@@ -32,6 +32,7 @@ public final class ProxyMain {
                 ? config.targetHost() + ":" + config.targetPort()
                 : "USB HID (" + (config.usbDevice() == null ? "automatische Auswahl" : config.usbDevice()) + ")";
         System.out.println("Weiterleitung an        : " + target);
+        if (config.deviceId() != null) System.out.println("Geräte-ID               : " + config.deviceId());
         System.out.println("Log-Verzeichnis         : " + config.logDir().toAbsolutePath());
         if (config.streamEnabled()) {
             System.out.println("Live-Stream (Server)    : " + config.streamHost() + ":" + config.streamPort());
@@ -139,7 +140,8 @@ public final class ProxyMain {
                 controlHost,
                 controlPort,
                 transport,
-                usbDevice
+                usbDevice,
+                values.get("device-id")
         );
     }
 
@@ -259,5 +261,6 @@ public final class ProxyMain {
         System.out.println("    Windows: --usb-device hid:<64 Hex-Zeichen> (Raider: usb-devices)");
         System.out.println("    Ohne --usb-device wird ein einzelnes unterstuetztes Geraet automatisch ausgewaehlt.");
         System.out.println("    USB erlaubt DSP-Sitzungs- und Leseanfragen.");
+        System.out.println("    --device-id ID kennzeichnet das Ziel im Stream, im Mitschnitt und im Control-Port.");
     }
 }

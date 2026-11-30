@@ -7,6 +7,7 @@ import java.util.List;
 
 public class ProxySessionLog {
     private String sessionId;
+    private String deviceId;
     private String startedAt;
     private String endedAt;
     private String listenHost;
@@ -27,6 +28,15 @@ public class ProxySessionLog {
 
     public void setSessionId(String sessionId) {
         this.sessionId = sessionId;
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getDeviceId() {
+        return deviceId;
+    }
+
+    public void setDeviceId(String deviceId) {
+        this.deviceId = deviceId;
     }
 
     public String getStartedAt() {

@@ -13,10 +13,12 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class DspProxyServer implements Closeable {
     private final ProxyConfig config;
+    private final String targetInstance = UUID.randomUUID().toString();
     private final DspUsbTransport.Opener usbOpener;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
@@ -46,6 +48,8 @@ public final class DspProxyServer implements Closeable {
     public boolean isControlTransactionActive() {
         return connectionManager != null && connectionManager.isControlTransactionActive();
     }
+
+    public String targetInstance() { return targetInstance; }
 
     public ProxyConfig getConfig() {
         return config;
@@ -91,7 +95,7 @@ public final class DspProxyServer implements Closeable {
         Files.createDirectories(logDir);
 
         if (config.streamEnabled()) {
-            streamSink = new NdjsonStreamServer(config.streamHost(), config.streamPort());
+            streamSink = new NdjsonStreamServer(config.streamHost(), config.streamPort(), config.deviceId(), targetInstance);
         }
 
         connectionManager = new DspConnectionManager(config, streamSink, usbOpener);

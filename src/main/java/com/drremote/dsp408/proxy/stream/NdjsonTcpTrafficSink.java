@@ -39,6 +39,7 @@ public final class NdjsonTcpTrafficSink implements TrafficSink {
     public void onSessionStarted(ProxySessionLog session) {
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("type", "session_started");
+        if (session.getDeviceId() != null) event.put("deviceId", session.getDeviceId());
         event.put("sessionId", session.getSessionId());
         event.put("startedAt", session.getStartedAt());
         event.put("listenHost", session.getListenHost());

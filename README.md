@@ -193,3 +193,12 @@ saved, synthetic or local test data. [Workflow](.github/workflows/verify.yml)
 After a reviewed protocol update, set `ci/protocol-revision` to that full
 commit SHA once it is available in the source repository. The proxy is built
 from source and currently has no project license file.
+
+## Multiple named DSP targets
+
+Run one proxy instance per processor. Give each instance an explicit USB
+selector or Ethernet address and unique listener, stream and control ports.
+Set `--device-id subwoofer` for one and `--device-id monitor` for the other.
+The configured name is included in the control status, stream announcement
+and recorded sessions. Raider can verify the device ID and that both ports
+belong to the same proxy before issuing a read or write.
