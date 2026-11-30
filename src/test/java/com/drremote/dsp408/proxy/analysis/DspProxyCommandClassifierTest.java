@@ -11,6 +11,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class DspProxyCommandClassifierTest {
     @Test
+    void checksTheCoefficientFragmentAgainstItsTotalAndIndex() {
+        for (String hex : List.of("0007094e0b0001003f800000", "0007094e04010d003f800000")) {
+            assertEquals(DspProxyCommandType.WRITE, DspProxyCommandClassifier.classify(DspHex.hexToBytes(hex)).type());
+        }
+        for (String hex : List.of("0007094e0b0101003f800000", "0007094e040000003f800000",
+                "0007094e0b0000023f800000", "0007094e040001053f800000")) {
+            assertEquals(DspProxyCommandType.OTHER, DspProxyCommandClassifier.classify(DspHex.hexToBytes(hex)).type());
+        }
+    }
+
+    @Test
     void decodedGainRetainsTheExactDecimalFaderPosition() {
         assertEquals(-0.1, DspGainMapping.deviceValueToApproxDb(279));
         assertEquals(0.1, DspGainMapping.deviceValueToApproxDb(281));

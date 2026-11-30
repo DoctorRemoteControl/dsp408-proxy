@@ -65,10 +65,12 @@ public final class DspProxyCommandClassifier {
             this.lengths = lengths;
         }
 
-        boolean matchesLength(int length) {
+        boolean matchesShape(int length, byte[] data) {
             if (this == FIR_COEFFICIENTS) {
-                int bytes = length - 5;
-                return bytes >= 4 && bytes <= 48 && bytes % 4 == 0;
+                if (data.length < 4) return false;
+                int taps = Byte.toUnsignedInt(data[2]) | Byte.toUnsignedInt(data[3]) << 8;
+                int remaining = taps - 12 * Byte.toUnsignedInt(data[1]);
+                return taps <= 1024 && remaining > 0 && data.length - 4 == 4 * Math.min(12, remaining);
             }
             for (int allowed : lengths) {
                 if (length == allowed) return true;
@@ -94,7 +96,7 @@ public final class DspProxyCommandClassifier {
         byte[] data = Arrays.copyOfRange(payload, 4, payload.length);
         if (payload.length == length + 3) {
             for (Request request : Request.values()) {
-                if (request.code == code && request.matchesLength(length)) {
+                if (request.code == code && request.matchesShape(length, data)) {
                     return new DspProxyCommand(code, request.label, request.type, length, data, "");
                 }
             }
