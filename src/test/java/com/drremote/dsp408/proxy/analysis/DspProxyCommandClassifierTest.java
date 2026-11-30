@@ -11,6 +11,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class DspProxyCommandClassifierTest {
     @Test
+    void decodedGainRetainsTheExactDecimalFaderPosition() {
+        assertEquals(-0.1, DspGainMapping.deviceValueToApproxDb(279));
+        assertEquals(0.1, DspGainMapping.deviceValueToApproxDb(281));
+    }
+
+    @Test
     void classifiesReadParameterBlock() {
         byte[] payload = DspHex.hexToBytes("0001022700");
         DspProxyCommand command = DspProxyCommandClassifier.classify(payload);

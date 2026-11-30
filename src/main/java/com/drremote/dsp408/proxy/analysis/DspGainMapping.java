@@ -8,9 +8,9 @@ public final class DspGainMapping {
         if (value < 0 || value > 400) {
             throw new IllegalArgumentException("Device-Value ausserhalb des erwarteten Bereichs: " + value);
         }
-        if (value < 80) {
-            return -60.0 + (value * 0.5);
+        if (value <= 80) {
+            return (value - 120) / 2.0;
         }
-        return -20.0 + ((value - 80) * 0.1);
+        return (value - 280) / 10.0;
     }
 }
